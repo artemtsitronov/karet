@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pyperclip
@@ -5,6 +6,7 @@ from rich.segment import Segment, Segments
 from rich.style import Style
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.geometry import Region
 from textual.scrollbar import ScrollBar, ScrollBarRender
 from textual.widgets import TabbedContent, TabPane, TextArea
 from textual.widgets.text_area import TextAreaTheme
@@ -49,23 +51,22 @@ class ThinScrollBar(ScrollBarRender):
         vertical=True,
         **colors,
     ):
-        if vertical or not window_size or virtual_size <= window_size:
-            return super().render_bar(
-                size, virtual_size, window_size, position, thickness, vertical, **colors
-            )
-        thumb = max(1, round(size * window_size / virtual_size))
-        start = round((size - thumb) * position / (virtual_size - window_size))
+        glyph = "█" if vertical else "▄"
+        thumb, start = 0, 0
+        if window_size and virtual_size > window_size:
+            thumb = max(1, round(size * window_size / virtual_size))
+            start = round((size - thumb) * position / (virtual_size - window_size))
 
-        def track(width, action):
-            return [Segment(" ", Style(meta={"@mouse.down": action}))] * width
+        def cell(char, style):
+            return [Segment(char, style)] + ([Segment.line()] if vertical else [])
 
-        bar = Segment(
-            "▄", Style(color=colors["bar_color"], meta={"@mouse.down": "grab"})
-        )
+        up = Style(meta={"@mouse.down": "scroll_up"})
+        down = Style(meta={"@mouse.down": "scroll_down"})
+        grab = Style(color=colors["bar_color"], meta={"@mouse.down": "grab"})
         return Segments(
-            track(start, "scroll_up")
-            + [bar] * thumb
-            + track(size - start - thumb, "scroll_down")
+            cell(" ", up) * start
+            + cell(glyph, grab) * thumb
+            + cell(" ", down) * (size - start - thumb)
         )
 
 
@@ -77,6 +78,7 @@ class Editor(TextArea):
         Binding("ctrl+a", "select_all", "Select all", show=False),
     ]
     path: Path
+    saved_text: str
 
     def action_paste(self) -> None:
         if self.read_only:
@@ -90,16 +92,46 @@ class Editor(TextArea):
         ):
             self.move_cursor(result.end_location)
 
+    def _arrange_scrollbars(self, region):
+        for widget, area in super()._arrange_scrollbars(region):
+            if widget is self.vertical_scrollbar and self.show_horizontal_scrollbar:
+                area = Region(area.x, area.y, area.width, area.height + 1)
+            elif widget not in (self.vertical_scrollbar, self.horizontal_scrollbar):
+                continue
+            yield widget, area
+
 
 class Karet(App):
     CSS_PATH = "style.css"
+    BINDINGS = [("ctrl+s", "save", "Save")]
 
     def __init__(self) -> None:
         super().__init__()
-        self.files: dict[Path, str] = {
-            Path("__init__.py"): "print('hi')",
-            Path("__main__.py"): "print('hi2')",
-        }
+        skip = {".git", ".venv", "__pycache__"}
+
+        paths = []
+        for arg in sys.argv[1:]:
+            path = Path(arg)
+            if path.is_dir():
+                paths += sorted(
+                    file
+                    for file in path.rglob("*")
+                    if file.is_file()
+                    and not skip.intersection(file.relative_to(path).parts)
+                )
+            else:
+                paths.append(path)
+
+        self.files: dict[Path, str] = {}
+        for path in paths:
+            try:
+                content = path.read_text(encoding="utf-8") if path.exists() else ""
+            except (UnicodeDecodeError, OSError):
+                continue
+            self.files[path] = content
+
+        if not self.files:
+            self.files[Path("untitled.py")] = ""
 
     def compose(self) -> ComposeResult:
         with TabbedContent():
@@ -112,10 +144,11 @@ class Karet(App):
                         theme="dracula",
                     )
                     editor.path = path
+                    editor.saved_text = editor.text
                     yield editor
 
     def on_mount(self) -> None:
-        self.theme = "ansi-dark"
+        self.theme = "gruvbox"
         for editor in self.query(Editor):
             editor.register_theme(TERMINAL)
             editor.theme = "terminal"
@@ -123,6 +156,26 @@ class Karet(App):
     @property
     def editor(self) -> Editor:
         return self.query_one(TabbedContent).active_pane.query_one(Editor)
+
+    def update_tab(self, editor: Editor) -> None:
+        label = editor.path.name
+        if editor.text != editor.saved_text:
+            label += " ·"
+        self.query_one(TabbedContent).get_tab(editor.parent.id).label = label
+
+    def on_text_area_changed(self, event: TextArea.Changed) -> None:
+        self.update_tab(event.text_area)
+
+    def action_save(self) -> None:
+        editor = self.editor
+        try:
+            editor.path.write_text(editor.text, encoding="utf-8")
+        except OSError as error:
+            self.notify(str(error), severity="error", markup=False)
+        else:
+            editor.saved_text = editor.text
+            self.update_tab(editor)
+            self.notify(f"Saved {editor.path.name}", timeout=2)
 
 
 def main():

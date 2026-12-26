@@ -107,6 +107,7 @@ class Karet(App):
 
     def __init__(self) -> None:
         super().__init__()
+        self.closing: str | None = None
         skip = {".git", ".venv", "__pycache__"}
 
         paths = []
@@ -152,21 +153,27 @@ class Karet(App):
         for editor in self.query(Editor):
             editor.register_theme(TERMINAL)
             editor.theme = "terminal"
+            self.update_tab(editor)
 
     @property
     def editor(self) -> Editor:
         return self.query_one(TabbedContent).active_pane.query_one(Editor)
 
     def update_tab(self, editor: Editor) -> None:
+        pane_id = editor.parent.id
         label = editor.path.name
         if editor.text != editor.saved_text:
             label += " ·"
-        self.query_one(TabbedContent).get_tab(editor.parent.id).label = label
+        label += f"  [@click=app.close_tab('{pane_id}')]×[/]"
+        self.query_one(TabbedContent).get_tab(pane_id).label = label
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
         self.update_tab(event.text_area)
 
     def action_save(self) -> None:
+        if self.query_one(TabbedContent).active_pane is None:
+            return
+
         editor = self.editor
         try:
             editor.path.write_text(editor.text, encoding="utf-8")
@@ -176,6 +183,18 @@ class Karet(App):
             editor.saved_text = editor.text
             self.update_tab(editor)
             self.notify(f"Saved {editor.path.name}", timeout=2)
+
+    def action_close_tab(self, pane_id: str) -> None:
+        tabs = self.query_one(TabbedContent)
+        editor = tabs.get_pane(pane_id).query_one(Editor)
+        if editor.text != editor.saved_text and self.closing != pane_id:
+            self.closing = pane_id
+            self.notify(
+                "Unsaved changes. Click × again to discard.", severity="warning"
+            )
+            return
+        self.closing = None
+        self.set_timer(0.05, lambda: tabs.remove_pane(pane_id))
 
 
 def main():

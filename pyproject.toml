@@ -1,0 +1,25 @@
+[project]
+name = "karet"
+version = "0.1.0"
+description = "Karet's a simple TUI code editor built in Python with Textual"
+readme = "README.md"
+authors = [
+    { name = "Artem Tsitronov", email = "artemtsitronov@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "textual[syntax]>=8.2.8",
+]
+
+[project.scripts]
+karet = "karet.app:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]

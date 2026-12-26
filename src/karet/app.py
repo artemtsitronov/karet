@@ -8,7 +8,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.geometry import Region
 from textual.scrollbar import ScrollBar, ScrollBarRender
-from textual.widgets import TabbedContent, TabPane, TextArea
+from textual.widgets import Static, TabbedContent, TabPane, TextArea
 from textual.widgets.text_area import TextAreaTheme
 
 COLORS = {
@@ -148,6 +148,12 @@ class Karet(App):
                     editor.saved_text = editor.text
                     yield editor
 
+        empty = Static(
+            "Karet 0.1, Artem Tsitronov\nNo files open, Ctrl+Q to quit", id="empty"
+        )
+        empty.display = False
+        yield empty
+
     def on_mount(self) -> None:
         self.theme = "gruvbox"
         for editor in self.query(Editor):
@@ -194,7 +200,14 @@ class Karet(App):
             )
             return
         self.closing = None
-        self.set_timer(0.05, lambda: tabs.remove_pane(pane_id))
+
+        async def remove() -> None:
+            await tabs.remove_pane(pane_id)
+            no_tabs = tabs.tab_count == 0
+            tabs.display = not no_tabs
+            self.query_one("#empty").display = no_tabs
+
+        self.set_timer(0.05, remove)
 
 
 def main():

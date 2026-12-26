@@ -4,3 +4,11 @@
     scrollbar-size-vertical: 1;
     scrollbar-size-horizontal: 1;
 }
+
+#empty {
+    width: 1fr;
+    height: 1fr;
+    content-align: center middle;
+    text-align: center;
+    color: $text-muted;
+}

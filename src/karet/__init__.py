@@ -1,2 +1,2 @@
-def main() -> None:
-    print("Hello from karet!")
+def main():
+    print("/* Karet */")
